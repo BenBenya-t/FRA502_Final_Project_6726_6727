@@ -1,0 +1,10 @@
+# Goal: gripper pivot position in joint coordinates (m): x, y, z (z: 0 = top, negative = down)
+geometry_msgs/Point target
+float32 max_speed            # m/s, 0 = default (not used by the STM32 yet)
+---
+bool success
+string message
+geometry_msgs/Point final_position
+---
+geometry_msgs/Point current_position
+float32 distance_remaining   # m

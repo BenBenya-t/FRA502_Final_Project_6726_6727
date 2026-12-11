@@ -1,0 +1,8 @@
+# Pick the snack at one cell of the 3x3 floor grid, counted from 1, seen from the front of the cabinet:
+#   col: 1 = left, 2 = middle, 3 = right        row: 1 = front, 2 = middle, 3 = back
+# The answer comes at once (job accepted or not); the outcome is published on /claw/result.
+int32 col
+int32 row
+---
+bool accepted
+string message

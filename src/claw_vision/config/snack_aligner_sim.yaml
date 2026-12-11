@@ -1,0 +1,19 @@
+# Used by camera.launch.py when sim:=true. Real camera: snack_aligner.yaml
+snack_aligner:
+  ros__parameters:
+    diff_thresh: 16.0          # Gazebo: pastel colours on a light floor, no shadows
+    l_weight: 1.0
+    shadow_margin: 120.0       # ignore 'darker grey' entirely: the grey chute is not a bag
+    roi: [0.25, 0.0, 0.75, 1.0]
+    min_area_frac: 0.25
+    max_area_frac: 2.5
+    bag_size_m: 0.08           # expected bag size; set hfov_deg right so the pixel size is right
+    split_touching: true       # split blobs that hold 2-4 bags side by side
+    floor_lab: [229.0, 128.0, 128.0]   # Gazebo floor (light grey) - fixed, auto can pick the chute or a bag
+    hfov_deg: 69.0             # used when camera_info is not calibrated
+    tolerance: 0.005           # m
+    bias_x: 0.0                # cup centre vs optical axis, from live_test 't' key (m)
+    bias_y: 0.0
+    compressed: false          # Gazebo bridge publishes raw images only
+    use_joint_states: true     # false = ignore /joint_states, always use lens_height_at_home
+    lens_height_at_home: 0.234 # m, lens to bag tops at z_joint = 0

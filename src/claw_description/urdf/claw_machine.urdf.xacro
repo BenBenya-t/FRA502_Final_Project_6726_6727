@@ -1,0 +1,306 @@
+<?xml version="1.0"?>
+<!--
+  Snack claw machine: 2020 aluminium frame (3D-printer style), XY gantry on top,
+  rack-and-pinion Z, clamshell gripper (2 jaws, servo + gear pair).
+
+  Frames (REP-103):  base_link origin = centre of the frame footprint on the ground.
+    +X = right, +Y = back (front of the machine faces -Y), +Z = up.  Units: m, rad.
+
+  Joints (all values = position of the gripper pivot midpoint):
+    y_joint        prismatic  gantry beam front/back
+    x_joint        prismatic  carriage left/right along the beam
+    z_joint        prismatic  rack: 0 = home (top), negative = down
+    jaw_left_joint / jaw_right_joint  revolute: 0 = closed, + = open (same value for both)
+
+  Args:
+    sim:=true  adds the Gazebo (Harmonic) controllers and joint-state publisher.
+-->
+<robot name="claw_machine" xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <xacro:arg name="sim" default="false"/>
+
+  <!-- ===================== dimensions (edit here) ===================== -->
+  <xacro:property name="W" value="0.40"/>          <!-- frame outer width  (X) -->
+  <xacro:property name="D" value="0.38"/>          <!-- frame outer depth  (Y) -->
+  <xacro:property name="H" value="0.50"/>          <!-- frame outer height (Z) -->
+  <xacro:property name="P" value="0.02"/>          <!-- 2020 profile -->
+  <xacro:property name="IX" value="${W/2 - P}"/>   <!-- inner half width  0.18 -->
+  <xacro:property name="IY" value="${D/2 - P}"/>   <!-- inner half depth  0.17 -->
+
+  <xacro:property name="FLOOR_Z" value="0.15"/>    <!-- top surface of the play floor -->
+  <xacro:property name="FLOOR_T" value="0.005"/>
+  <!-- 3x3 snack grid (cup centres): columns x = -0.097 / 0 / +0.097, rows y = -0.060 / 0.028 / 0.120.
+       The front-right cell (col 3, row 1) is the drop chute; its edges sit halfway to the neighbouring cells. -->
+  <xacro:property name="CX0" value="0.0485"/>      <!-- chute left edge  (x) -->
+  <xacro:property name="CY1" value="-0.016"/>      <!-- chute back edge  (y); front edge = front wall -->
+  <xacro:property name="LIP" value="0.035"/>       <!-- front panel starts this high above the chute (prize side) -->
+  <xacro:property name="CHUTE_BOTTOM" value="0.03"/>
+  <xacro:property name="WALL_T" value="0.003"/>    <!-- acrylic side panels -->
+
+  <xacro:property name="Z_BEAM" value="0.47"/>     <!-- gantry beam / carriage centre height -->
+  <xacro:property name="BEAM_Y" value="-0.095"/>   <!-- beam centre, relative to gripper pivot -->
+  <xacro:property name="RACK_Y" value="-0.046"/>   <!-- rack centre, relative to gripper pivot -->
+  <xacro:property name="Z_HOME" value="0.382"/>    <!-- pivot height at z_joint = 0 -->
+  <xacro:property name="Z_TRAVEL" value="0.13"/>   <!-- jaw tip reaches ~4 mm above the floor -->
+  <xacro:property name="RACK_L" value="0.18"/>
+  <xacro:property name="ROD_Z0" value="0.29"/>     <!-- bottom of the guide rods -->
+  <xacro:property name="CLAMP_Z" value="0.443"/>   <!-- underside of the rod clamp block -->
+  <xacro:property name="PIVOT_X" value="0.020"/>   <!-- jaw pivots at +-20 mm -->
+
+  <!-- joint limits: keep the open jaws (+-73 mm at 0.45 rad) and the gripper body inside the frame -->
+  <xacro:property name="X_LIM" value="0.097"/>   <!-- open jaws (0.45 rad) reach +-73 mm: ~7 mm from the side panels -->
+  <xacro:property name="Y_MIN" value="-0.0965"/>
+  <xacro:property name="Y_MAX" value="0.095"/>  <!-- camera arm front at +70 mm -->
+  <xacro:property name="JAW_OPEN" value="0.45"/>  <!-- 26 deg: tips 96 mm apart, 8 cm bags fit -->
+
+  <xacro:property name="PI" value="3.14159265359"/>
+  <xacro:property name="MESH" value="package://claw_description/meshes"/>
+
+  <!-- ===================== materials ===================== -->
+  <material name="alu"><color rgba="0.75 0.76 0.78 1"/></material>
+  <material name="dark"><color rgba="0.15 0.15 0.16 1"/></material>
+  <material name="floor"><color rgba="0.86 0.86 0.83 1"/></material>
+  <material name="acrylic"><color rgba="0.70 0.85 0.95 0.15"/></material>
+  <material name="print"><color rgba="0.36 0.79 0.65 1"/></material>
+  <material name="steel"><color rgba="0.60 0.60 0.63 1"/></material>
+  <material name="chute"><color rgba="0.25 0.25 0.27 1"/></material>
+  <material name="camera"><color rgba="0.85 0.20 0.18 1"/></material>
+
+  <!-- ===================== macros ===================== -->
+  <!-- axis-aligned box from bounds, optional collision -->
+  <xacro:macro name="bbox" params="x0 x1 y0 y1 z0 z1 mat:=alu collide:=false">
+    <visual>
+      <origin xyz="${(x0+x1)/2} ${(y0+y1)/2} ${(z0+z1)/2}"/>
+      <geometry><box size="${x1-x0} ${y1-y0} ${z1-z0}"/></geometry>
+      <material name="${mat}"/>
+    </visual>
+    <xacro:if value="${collide}">
+      <collision>
+        <origin xyz="${(x0+x1)/2} ${(y0+y1)/2} ${(z0+z1)/2}"/>
+        <geometry><box size="${x1-x0} ${y1-y0} ${z1-z0}"/></geometry>
+      </collision>
+    </xacro:if>
+  </xacro:macro>
+
+  <!-- horizontal 2020 rectangle at height z (centre of the profile) -->
+  <xacro:macro name="profile_ring" params="z">
+    <xacro:bbox x0="${-IX}" x1="${IX}" y0="${-D/2}" y1="${-D/2+P}" z0="${z-P/2}" z1="${z+P/2}"/>
+    <xacro:bbox x0="${-IX}" x1="${IX}" y0="${D/2-P}" y1="${D/2}" z0="${z-P/2}" z1="${z+P/2}"/>
+    <xacro:bbox x0="${-W/2}" x1="${-W/2+P}" y0="${-IY}" y1="${IY}" z0="${z-P/2}" z1="${z+P/2}"/>
+    <xacro:bbox x0="${W/2-P}" x1="${W/2}" y0="${-IY}" y1="${IY}" z0="${z-P/2}" z1="${z+P/2}"/>
+  </xacro:macro>
+
+  <xacro:macro name="box_inertial" params="m sx sy sz x:=0 y:=0 z:=0">
+    <inertial>
+      <origin xyz="${x} ${y} ${z}"/>
+      <mass value="${m}"/>
+      <inertia ixx="${m*(sy*sy+sz*sz)/12}" iyy="${m*(sx*sx+sz*sz)/12}" izz="${m*(sx*sx+sy*sy)/12}"
+               ixy="0" ixz="0" iyz="0"/>
+    </inertial>
+  </xacro:macro>
+
+  <!-- ===================== fixed structure ===================== -->
+  <link name="world"/>
+  <joint name="world_joint" type="fixed">
+    <parent link="world"/>
+    <child link="base_link"/>
+  </joint>
+
+  <link name="base_link">
+    <!-- 4 vertical posts -->
+    <xacro:bbox x0="${-W/2}" x1="${-W/2+P}" y0="${-D/2}" y1="${-D/2+P}" z0="0" z1="${H}"/>
+    <xacro:bbox x0="${W/2-P}" x1="${W/2}" y0="${-D/2}" y1="${-D/2+P}" z0="0" z1="${H}"/>
+    <xacro:bbox x0="${-W/2}" x1="${-W/2+P}" y0="${D/2-P}" y1="${D/2}" z0="0" z1="${H}"/>
+    <xacro:bbox x0="${W/2-P}" x1="${W/2}" y0="${D/2-P}" y1="${D/2}" z0="0" z1="${H}"/>
+    <!-- bottom, floor-support and top rings (top ring = Y rails) -->
+    <xacro:profile_ring z="${P/2}"/>
+    <xacro:profile_ring z="${FLOOR_Z - FLOOR_T - P/2}"/>
+    <xacro:profile_ring z="${H - P/2}"/>
+
+    <!-- play floor (two plates around the chute opening) -->
+    <xacro:bbox x0="${-IX}" x1="${CX0}" y0="${-IY}" y1="${IY}" z0="${FLOOR_Z-FLOOR_T}" z1="${FLOOR_Z}"
+                mat="floor" collide="true"/>
+    <xacro:bbox x0="${CX0}" x1="${IX}" y0="${CY1}" y1="${IY}" z0="${FLOOR_Z-FLOOR_T}" z1="${FLOOR_Z}"
+                mat="floor" collide="true"/>
+    <!-- no lip around the chute: the open jaws reach over its edge when picking from the next cells -->
+    <!-- chute below the floor: two walls + bottom, open to the front (prize door) -->
+    <xacro:bbox x0="${CX0}" x1="${CX0+WALL_T}" y0="${-IY}" y1="${CY1}" z0="${CHUTE_BOTTOM}" z1="${FLOOR_Z-FLOOR_T}"
+                mat="chute" collide="true"/>
+    <xacro:bbox x0="${CX0}" x1="${IX}" y0="${CY1-WALL_T}" y1="${CY1}" z0="${CHUTE_BOTTOM}" z1="${FLOOR_Z-FLOOR_T}"
+                mat="chute" collide="true"/>
+    <xacro:bbox x0="${CX0}" x1="${IX}" y0="${-IY}" y1="${CY1}" z0="${CHUTE_BOTTOM-FLOOR_T}" z1="${CHUTE_BOTTOM}"
+                mat="chute" collide="true"/>
+
+    <!-- transparent side panels above the floor (keep snacks inside) -->
+    <xacro:bbox x0="${-IX}" x1="${-IX+WALL_T}" y0="${-IY}" y1="${IY}" z0="${FLOOR_Z}" z1="${H-P}"
+                mat="acrylic" collide="true"/>
+    <xacro:bbox x0="${IX-WALL_T}" x1="${IX}" y0="${-IY}" y1="${IY}" z0="${CHUTE_BOTTOM}" z1="${H-P}"
+                mat="acrylic" collide="true"/>
+    <xacro:bbox x0="${-IX}" x1="${IX}" y0="${IY-WALL_T}" y1="${IY}" z0="${FLOOR_Z}" z1="${H-P}"
+                mat="acrylic" collide="true"/>
+    <xacro:bbox x0="${-IX}" x1="${IX}" y0="${-IY}" y1="${-IY+WALL_T}" z0="${FLOOR_Z+LIP}" z1="${H-P}"
+                mat="acrylic" collide="true"/>
+    <xacro:bbox x0="${-IX}" x1="${CX0}" y0="${-IY}" y1="${-IY+WALL_T}" z0="${FLOOR_Z}" z1="${FLOOR_Z+LIP}"
+                mat="acrylic" collide="true"/>
+
+    <xacro:box_inertial m="5.0" sx="${W}" sy="${D}" sz="${H}" z="${H/2}"/>
+  </link>
+
+  <!-- ===================== Y: gantry beam ===================== -->
+  <link name="y_link">
+    <xacro:bbox x0="${-IX}" x1="${IX}" y0="${BEAM_Y-P/2}" y1="${BEAM_Y+P/2}" z0="${Z_BEAM-P/2}" z1="${Z_BEAM+P/2}"/>
+    <!-- carriages riding the side rails -->
+    <xacro:bbox x0="${-IX}" x1="${-IX+0.02}" y0="${BEAM_Y-0.025}" y1="${BEAM_Y+0.025}"
+                z0="${Z_BEAM-0.015}" z1="${Z_BEAM+0.015}" mat="dark"/>
+    <xacro:bbox x0="${IX-0.02}" x1="${IX}" y0="${BEAM_Y-0.025}" y1="${BEAM_Y+0.025}"
+                z0="${Z_BEAM-0.015}" z1="${Z_BEAM+0.015}" mat="dark"/>
+    <xacro:box_inertial m="0.5" sx="${2*IX}" sy="0.05" sz="0.03" y="${BEAM_Y}" z="${Z_BEAM}"/>
+  </link>
+  <joint name="y_joint" type="prismatic">
+    <parent link="base_link"/>
+    <child link="y_link"/>
+    <origin xyz="0 0 0"/>
+    <axis xyz="0 1 0"/>
+    <limit lower="${Y_MIN}" upper="${Y_MAX}" effort="50" velocity="0.2"/>
+    <dynamics damping="5.0" friction="0.0"/>
+  </joint>
+
+  <!-- ===================== X: carriage + pinion + guide rods ===================== -->
+  <link name="x_link">
+    <!-- carriage plate in front of the beam -->
+    <xacro:bbox x0="-0.05" x1="0.05" y0="${BEAM_Y+P/2}" y1="${BEAM_Y+P/2+0.006}"
+                z0="${Z_BEAM-0.025}" z1="${Z_BEAM+0.025}" mat="dark"/>
+    <!-- clamp block holding the two guide rods -->
+    <xacro:bbox x0="-0.055" x1="0.055" y0="${BEAM_Y+P/2+0.006}" y1="-0.03"
+                z0="${CLAMP_Z}" z1="${CLAMP_Z+0.012}" mat="dark"/>
+    <!-- guide rods (gripper LMF8UU slide on these) -->
+    <visual>
+      <origin xyz="-0.04 ${RACK_Y} ${(ROD_Z0+CLAMP_Z)/2}"/>
+      <geometry><cylinder radius="0.004" length="${CLAMP_Z-ROD_Z0}"/></geometry>
+      <material name="steel"/>
+    </visual>
+    <visual>
+      <origin xyz="0.04 ${RACK_Y} ${(ROD_Z0+CLAMP_Z)/2}"/>
+      <geometry><cylinder radius="0.004" length="${CLAMP_Z-ROD_Z0}"/></geometry>
+      <material name="steel"/>
+    </visual>
+    <!-- pinion (axis along Y, teeth on the rack's +X face) and its NEMA17 -->
+    <visual>
+      <origin xyz="0.013 ${RACK_Y} ${Z_BEAM}" rpy="${PI/2} 0 0"/>
+      <geometry><cylinder radius="0.010" length="0.010"/></geometry>
+      <material name="steel"/>
+    </visual>
+    <xacro:bbox x0="-0.008" x1="0.034" y0="${RACK_Y+0.006}" y1="${RACK_Y+0.048}"
+                z0="${Z_BEAM-0.021}" z1="${Z_BEAM+0.021}" mat="dark"/>
+    <xacro:box_inertial m="0.5" sx="0.1" sy="0.06" sz="0.05" y="${RACK_Y}" z="${Z_BEAM}"/>
+  </link>
+  <joint name="x_joint" type="prismatic">
+    <parent link="y_link"/>
+    <child link="x_link"/>
+    <origin xyz="0 0 0"/>
+    <axis xyz="1 0 0"/>
+    <limit lower="${-X_LIM}" upper="${X_LIM}" effort="50" velocity="0.2"/>
+    <dynamics damping="5.0" friction="0.0"/>
+  </joint>
+
+  <!-- ===================== Z: gripper body + rack ===================== -->
+  <link name="gripper_link">
+    <visual>
+      <geometry><mesh filename="${MESH}/gripper_base.stl" scale="0.001 0.001 0.001"/></geometry>
+      <material name="print"/>
+    </visual>
+    <!-- camera arm + red holder with the webcam (eye-in-hand) -->
+    <visual>
+      <geometry><mesh filename="${MESH}/camera_mount.stl" scale="0.001 0.001 0.001"/></geometry>
+      <material name="camera"/>
+    </visual>
+    <!-- rack, standing on the top plate -->
+    <xacro:bbox x0="-0.003" x1="0.003" y0="${RACK_Y-0.005}" y1="${RACK_Y+0.005}"
+                z0="0.053" z1="${0.053+RACK_L}" mat="steel"/>
+    <!-- simple collision: back plate, top plate, servo -->
+    <collision>
+      <origin xyz="0 -0.021 0.0115"/>
+      <geometry><box size="0.12 0.005 0.073"/></geometry>
+    </collision>
+    <collision>
+      <origin xyz="0 -0.0335 0.0505"/>
+      <geometry><box size="0.12 0.07 0.005"/></geometry>
+    </collision>
+    <collision>
+      <origin xyz="-0.02 -0.033 0.0102"/>
+      <geometry><box size="0.02 0.037 0.041"/></geometry>
+    </collision>
+    <collision>
+      <origin xyz="0 0.033 0.037"/>
+      <geometry><box size="0.084 0.052 0.030"/></geometry>
+    </collision>
+    <xacro:box_inertial m="0.50" sx="0.12" sy="0.12" sz="0.08" y="0.0" z="0.025"/>
+  </link>
+  <joint name="z_joint" type="prismatic">
+    <parent link="x_link"/>
+    <child link="gripper_link"/>
+    <origin xyz="0 0 ${Z_HOME}"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="${-Z_TRAVEL}" upper="0" effort="50" velocity="0.1"/>
+    <dynamics damping="5.0" friction="0.0"/>
+  </joint>
+
+  <!-- reference point in the middle of the closed cup (for pick targets) -->
+  <link name="gripper_tcp"/>
+  <joint name="tcp_joint" type="fixed">
+    <parent link="gripper_link"/>
+    <child link="gripper_tcp"/>
+    <origin xyz="0 0.033 -0.085"/>
+  </joint>
+
+  <!-- webcam: lens straight above the cup centre, looking down (-Z of gripper_link).
+       camera_link: +X = viewing direction (Gazebo); image right = +X, image up = +Y (front) of the gripper,
+       like the real holder (long side of the housing along X). camera_optical_frame: +Z forward (ROS). -->
+  <link name="camera_link"/>
+  <joint name="camera_joint" type="fixed">
+    <parent link="gripper_link"/>
+    <child link="camera_link"/>
+    <origin xyz="0 0.033 0.022" rpy="${-PI/2} ${PI/2} 0"/>
+  </joint>
+  <link name="camera_optical_frame"/>
+  <joint name="camera_optical_joint" type="fixed">
+    <parent link="camera_link"/>
+    <child link="camera_optical_frame"/>
+    <origin xyz="0 0 0" rpy="${-PI/2} 0 ${-PI/2}"/>
+  </joint>
+
+  <!-- ===================== jaws ===================== -->
+  <xacro:macro name="jaw" params="side px com_x axis_y">
+    <link name="jaw_${side}">
+      <visual>
+        <geometry><mesh filename="${MESH}/jaw_${side}.stl" scale="0.001 0.001 0.001"/></geometry>
+        <material name="print"/>
+      </visual>
+      <collision>
+        <geometry><mesh filename="${MESH}/jaw_${side}.stl" scale="0.001 0.001 0.001"/></geometry>
+      </collision>
+      <inertial>
+        <origin xyz="${com_x} 0.026 -0.022"/>
+        <mass value="0.045"/>
+        <inertia ixx="6.0e-5" iyy="7.0e-5" izz="3.0e-5" ixy="0" ixz="0" iyz="0"/>
+      </inertial>
+    </link>
+    <joint name="jaw_${side}_joint" type="revolute">
+      <parent link="gripper_link"/>
+      <child link="jaw_${side}"/>
+      <origin xyz="${px} 0 0"/>
+      <axis xyz="0 ${axis_y} 0"/>
+      <limit lower="0" upper="${JAW_OPEN}" effort="1.0" velocity="6.0"/>
+      <dynamics damping="0.002" friction="0.0"/>
+    </joint>
+  </xacro:macro>
+
+  <xacro:jaw side="left"  px="${-PIVOT_X}" com_x="-0.0066" axis_y="1"/>
+  <xacro:jaw side="right" px="${PIVOT_X}"  com_x="0.0063"  axis_y="-1"/>
+
+  <!-- ===================== Gazebo (Harmonic) ===================== -->
+  <xacro:if value="$(arg sim)">
+    <xacro:include filename="$(find claw_description)/urdf/claw_machine.gazebo.xacro"/>
+  </xacro:if>
+
+</robot>

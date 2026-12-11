@@ -1,0 +1,45 @@
+# SIM parameters (Gazebo).  Real machine: config/claw_params_real.yaml (control.launch.py picks it).
+gantry_motion_server:
+  ros__parameters:
+    workspace_min: [-0.097, -0.0965, -0.13]   # pivot (joint) limits, = URDF
+    workspace_max: [0.097, 0.095, 0.0]
+    position_tolerance: 0.002
+    move_timeout: 15.0
+    home_timeout: 30.0
+    stall_time: 1.0              # s without progress = axis blocked -> stop, abort 'stalled' (no 15 s wait)
+
+gripper_server:
+  ros__parameters:
+    open_angle: 0.45             # rad (26 deg): tips 96 mm apart, 8 cm bags fit; wider hits the side panels at the x limit
+    close_angle: 0.0
+    settle_time: 0.6             # s
+    grasp_force_threshold: 0.5
+    use_force_sensor: false      # real machine has no FSR; the sim has one but we test the same logic
+
+claw_task_manager:
+  ros__parameters:
+    # 3x3 grid of snack positions (cup centre, base_link, metres). Seen from the front:
+    #   col 1 = left, 2 = middle, 3 = right      row 1 = front, 2 = middle, 3 = back
+    # Rough is fine - ALIGN corrects a few cm with the camera.
+    grid_x: [-0.097, 0.0, 0.097]     # columns 1, 2, 3
+    grid_y: [-0.060, 0.028, 0.120]   # rows 1, 2, 3
+    blocked_cells: [3, 1]            # col, row pairs that cannot be picked (the chute)
+    drop: [0.097, -0.0965]           # pivot above the chute (cup centre at x 0.097, y -0.0635)
+    tcp_offset_y: 0.033
+    z_safe: 0.0
+    z_pick: -0.13
+    z_drop: -0.09                # lower to this over the chute before opening (jaw tips ~4 cm above
+                                 # the floor) so the bag drops straight in, not onto cell 6
+    x_limits: [-0.097, 0.097]
+    y_limits: [-0.0965, 0.095]
+    max_attempts: 0              # 0 = keep trying the same cell until the bag is picked
+                                 # (stops when the camera sees no bag there, or /claw/stop)
+    align_tol: 0.005             # m
+    align_max_iter: 4
+    reach_margin: 0.006          # m: bag more than this beyond the x/y limits = unreachable (stop trying)
+    align_max_shift: 0.035       # m: ALIGN may move at most this far from the cell centre,
+                                 # further = the bag of a neighbouring cell -> report "no snack here"
+    settle: 0.4                  # s after a move before trusting the camera
+    vision_timeout: 2.0          # s without a detection -> nothing to pick here
+    use_force_sensor: false      # true = trust the force sensor after CLOSE (sim only)
+    verify_with_camera: true     # after the drop go back above the cell and look: bag still there = missed

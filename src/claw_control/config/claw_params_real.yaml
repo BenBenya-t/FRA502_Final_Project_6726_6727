@@ -1,0 +1,54 @@
+# REAL machine parameters (STM32 + micro-ROS firmware claw_fw).  Sim: config/claw_params.yaml.
+#
+# Coordinates (metres, same as the sim): origin = middle of the X/Y travel, x + = right, y + = back,
+# z 0 = top (Z home switch), negative = down.  X/Y travel 36 cm -> -0.180 ... +0.180.
+# The firmware homes to the switches at x = -0.180 (left), y = -0.180 (front), z = 0 (top) and keeps
+# its own soft limits (claw_config.h: X_MIN_M ...). Keep the limits below INSIDE the firmware limits.
+#
+# !! = measure on the machine and correct.
+
+gantry_motion_server:
+  ros__parameters:
+    workspace_min: [-0.010, -0.010, -0.080]   # commanded units (x2 = real): z -0.08 = 16 cm down
+    workspace_max: [0.115, 0.120, 0.0]
+    position_tolerance: 0.002
+    move_timeout: 20.0           # 36 cm at 50 mm/s ~ 7 s, plus ramps
+    home_timeout: 60.0           # homing runs slowly (20 mm/s) over the full travel
+    stall_time: 2.0              # steppers never report a stall: this only catches a dead link
+
+gripper_server:
+  ros__parameters:
+    open_angle: 0.45             # !! rad, check that 8 cm bags fit and the jaw clears the walls
+    close_angle: 0.0
+    settle_time: 0.6
+    grasp_force_threshold: 0.5
+    use_force_sensor: false      # no FSR on the real machine
+
+claw_task_manager:
+  ros__parameters:
+    # Cell positions = the cmd_position values that put the jaw over each snack, measured on the
+    # machine 2026-12-10 with the firmware as it is (home = right above the chute, x + = right,
+    # y + = FRONT).  col 1 = left, 2 = middle, 3 = right;  row 1 = front, 2 = middle, 3 = back.
+    #   snack 1 = 3 1 (0.100, 0.105)   2 = 2 1 (0.065, 0.105)   3 = 1 1 (0.000, 0.105)
+    #   snack 4 = 3 2 (0.100, 0.065)   5 = 2 2 (0.065, 0.065)   6 = 1 2 (0.000, 0.065)
+    #   snack 7 = 3 3 (0.100, 0.000)   8 = 2 3 (0.065, 0.000)   chute = 1 3 (0, 0)
+    grid_x: [0.000, 0.065, 0.100]
+    grid_y: [0.105, 0.065, 0.000]
+    blocked_cells: [1, 3]        # the chute (back left)
+    drop: [0.000, 0.000]         # above the chute = the home spot
+    tcp_offset_y: 0.0            # the grid values above are already the commanded positions
+    z_safe: 0.0
+    z_pick: -0.06               # !! commanded units: axes move 2.0x the command (DM542 800 pulse/rev vs firmware 1600) -> ~13 cm real
+    z_drop: -0.045               # !! ~9 cm real
+    x_limits: [-0.010, 0.115]   # keep the jaw inside the cabinet (commanded units, real = 2x)
+    y_limits: [-0.010, 0.120]
+    max_attempts: 0              # keep trying the same cell until it is picked
+    align_tol: 0.003
+    align_max_iter: 4
+    reach_margin: 0.006
+    align_max_shift: 0.020       # commanded units (~4 cm real): never slide into the next cell
+    settle: 0.6                  # real camera latency is a bit higher
+    vision_timeout: 2.0
+    use_force_sensor: false
+    verify_with_camera: true     # after the drop, look at the cell again: bag still there = missed
+    park_after_job: true         # job done -> wait above the chute (= the bench home spot)

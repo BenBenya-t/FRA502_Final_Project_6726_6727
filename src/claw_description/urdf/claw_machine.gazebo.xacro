@@ -1,0 +1,60 @@
+<?xml version="1.0"?>
+<!--
+  Gazebo Harmonic plugins: one JointPositionController per joint + JointStatePublisher.
+  gz topics (bridged by claw_gazebo/config/gz_bridge.yaml):
+    /claw/x_cmd  /claw/y_cmd  /claw/z_cmd   gz.msgs.Double  (m)
+    /claw/jaw_cmd                           gz.msgs.Double  (rad, drives BOTH jaws)
+    /claw/joint_states                      gz.msgs.Model
+  PID gains are a starting point - tune them in sim if axes overshoot or sag.
+-->
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <xacro:macro name="pos_ctrl" params="joint topic p i d imax cmax">
+    <plugin filename="gz-sim-joint-position-controller-system"
+            name="gz::sim::systems::JointPositionController">
+      <joint_name>${joint}</joint_name>
+      <topic>${topic}</topic>
+      <p_gain>${p}</p_gain>
+      <i_gain>${i}</i_gain>
+      <d_gain>${d}</d_gain>
+      <i_max>${imax}</i_max>
+      <i_min>${-imax}</i_min>
+      <cmd_max>${cmax}</cmd_max>
+      <cmd_min>${-cmax}</cmd_min>
+    </plugin>
+  </xacro:macro>
+
+  <gazebo>
+    <plugin filename="gz-sim-joint-state-publisher-system"
+            name="gz::sim::systems::JointStatePublisher">
+      <topic>/claw/joint_states</topic>
+    </plugin>
+    <xacro:pos_ctrl joint="x_joint" topic="/claw/x_cmd" p="300" i="20" d="35" imax="5" cmax="30"/>
+    <xacro:pos_ctrl joint="y_joint" topic="/claw/y_cmd" p="300" i="20" d="40" imax="5" cmax="30"/>
+    <xacro:pos_ctrl joint="z_joint" topic="/claw/z_cmd" p="500" i="200" d="30" imax="10" cmax="30"/>
+    <xacro:pos_ctrl joint="jaw_left_joint"  topic="/claw/jaw_cmd" p="2.0" i="0.2" d="0.04" imax="0.2" cmax="1.0"/>
+    <xacro:pos_ctrl joint="jaw_right_joint" topic="/claw/jaw_cmd" p="2.0" i="0.2" d="0.04" imax="0.2" cmax="1.0"/>
+  </gazebo>
+
+  <!-- webcam on the gripper (FOV assumed ~69 deg - set to your camera's) -->
+  <gazebo reference="camera_link">
+    <sensor name="gripper_camera" type="camera">
+      <always_on>true</always_on>
+      <update_rate>15</update_rate>
+      <topic>/camera/image_raw</topic>
+      <gz_frame_id>camera_optical_frame</gz_frame_id>
+      <camera>
+        <camera_info_topic>/camera/camera_info</camera_info_topic>
+        <horizontal_fov>1.2</horizontal_fov>
+        <image><width>640</width><height>480</height><format>R8G8B8</format></image>
+        <clip><near>0.02</near><far>2.0</far></clip>
+      </camera>
+    </sensor>
+  </gazebo>
+
+  <!-- grippy jaws, slippery-ish floor -->
+  <gazebo reference="jaw_left"><mu1>1.0</mu1><mu2>1.0</mu2></gazebo>
+  <gazebo reference="jaw_right"><mu1>1.0</mu1><mu2>1.0</mu2></gazebo>
+  <gazebo reference="base_link"><mu1>0.5</mu1><mu2>0.5</mu2></gazebo>
+
+</robot>

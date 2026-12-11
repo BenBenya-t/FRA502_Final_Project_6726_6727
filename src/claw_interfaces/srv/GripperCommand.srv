@@ -1,0 +1,9 @@
+uint8 OPEN=0
+uint8 CLOSE=1
+uint8 ANGLE=2
+uint8 mode
+float32 angle      # rad, only for mode = ANGLE (0 = closed)
+---
+bool success
+bool grasped       # gripper force above threshold after closing
+float32 force
